@@ -299,8 +299,80 @@ validate.validators.digitLength = function (value, options) {
   return null;
 };
 
+// 9. Phone number helpers. Normalise by trimming and removing spaces, hyphens,
+// dots and parentheses; a leading "00" becomes "+". Returns null if anything
+// other than digits (and a single leading "+") remains.
+function normalisePhoneNumber(value) {
+  if (value === null || value === undefined) return null;
+  let text = `${value}`.trim().replace(/[\s\-.()]/g, "");
+  if (text.startsWith("00")) text = `+${text.slice(2)}`;
+  return /^\+?\d+$/.test(text) ? text : null;
+}
+
+function classifyPhoneNumber(value) {
+  const invalid = { type: "invalid", normalised: null };
+  const text = normalisePhoneNumber(value);
+  if (!text) return invalid;
+
+  if (!text.startsWith("+")) {
+    if (/^07\d{9}$/.test(text) && !/^07[06]/.test(text)) {
+      return { type: "uk-mobile", normalised: text };
+    }
+    return invalid;
+  }
+
+  if (text.startsWith("+44")) {
+    const national = text.slice(3).replace(/^0/, "");
+    if (/^7\d{9}$/.test(national) && !/^7[06]/.test(national)) {
+      return { type: "uk-mobile", normalised: `+44${national}` };
+    }
+    return invalid;
+  }
+
+  if (/^\+[1-9]\d{6,14}$/.test(text)) {
+    return { type: "international", normalised: text };
+  }
+
+  return invalid;
+}
+
+validate.validators.ukMobile = function (value, options) {
+  if (validate.isEmpty(value)) return null;
+  if (classifyPhoneNumber(value).type === "uk-mobile") return null;
+  return (options && options.message) || "Enter a valid UK mobile number, like 07700 900 982";
+};
+
+validate.validators.internationalMobile = function (value, options) {
+  if (validate.isEmpty(value)) return null;
+  if (classifyPhoneNumber(value).type === "international") return null;
+  return (
+    (options && options.message) ||
+    "Enter an international number with its country code, like +33 1 23 45 67 89"
+  );
+};
+
+// 10. Any Of Validator — passes if at least one rule set passes (OR). Only the
+// anyOf message is shown; sub-rule messages are ignored.
+validate.validators.anyOf = function (value, options) {
+  const rules = options && options.rules;
+  if (!Array.isArray(rules) || rules.length === 0) {
+    throw new Error("anyOf requires a non-empty `rules` array of rule sets");
+  }
+  if (validate.isEmpty(value)) return null;
+
+  const passes = rules.some((ruleSet) => {
+    if (!ruleSet || typeof ruleSet !== "object" || Array.isArray(ruleSet)) {
+      throw new Error("anyOf `rules` must contain rule set objects, like { ukMobile: true }");
+    }
+    return !validate.single(value, ruleSet);
+  });
+
+  return passes ? null : options.message || "Enter a valid value";
+};
+
 module.exports = {
   validate,
+  classifyPhoneNumber,
   DEBUG_PREFIX,
   VALIDATION_ONLY_FIELDS,
   isTruthyDebugFlag,

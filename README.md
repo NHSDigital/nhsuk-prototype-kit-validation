@@ -186,6 +186,63 @@ Pair it with `format` (for example `pattern: "[0-9 ]+"`) to reject letters.
 
 ---
 
+### `ukMobile`
+
+Passes a valid UK mobile number only. Spaces, hyphens, dots and parentheses are ignored. `07700 900 982`, `+447700900982` and `00447700900982` pass, and `+4407700900982` is accepted as `+447700900982`. Landlines, personal numbers (070) and pagers (076) fail. Blank answers are skipped.
+
+* **`message`** (optional): the error text. You can pass `true` instead of an object.
+
+```js
+ukMobile: { message: "Enter a UK mobile number, like 07700 900 982" }
+```
+
+---
+
+### `internationalMobile`
+
+Passes a valid non-UK number only. It must start with `+` or `00`, then a country code that is not 44 and does not start with 0, with 7 to 15 digits in total. Any `+44` number fails, and so does a number with no country code. Blank answers are skipped.
+
+* **`message`** (optional): the error text. You can pass `true` instead of an object.
+
+```js
+internationalMobile: { message: "Enter a number with its country code, like +33 1 23 45 67 89" }
+```
+
+---
+
+### `anyOf`
+
+Passes if at least one of several rule sets passes (OR). Rules on a field are normally ANDed. Each rule set is a normal rules object and can use any validator, including a nested `anyOf`. Only the `anyOf` `message` is shown; messages inside the rule sets are ignored. Blank answers are skipped. It throws an error if `rules` is missing, empty or not an array.
+
+* **`rules`** (array): the rule sets.
+* **`message`**: the error text if none pass. Defaults to "Enter a valid value".
+
+```js
+phoneNumber: {
+  presence: { allowEmpty: false, message: "Enter a phone number, like 07700 900 982" },
+  anyOf: {
+    rules: [{ ukMobile: true }, { internationalMobile: true }],
+    message: "Enter a UK mobile number or an international number with its country code"
+  }
+}
+```
+
+---
+
+### `classifyPhoneNumber(value)`
+
+Exported from the package so routes can reuse the same logic as the validators. It returns `{ type, normalised }`, where `type` is `"uk-mobile"`, `"international"` or `"invalid"`, and `normalised` is `null` when invalid.
+
+```js
+const { classifyPhoneNumber } = require('nhsuk-prototype-kit-validation');
+
+classifyPhoneNumber('07700 900 982');   // { type: 'uk-mobile', normalised: '07700900982' }
+classifyPhoneNumber('+4407700900982');  // { type: 'uk-mobile', normalised: '+447700900982' }
+classifyPhoneNumber('+33 1 23 45 67 89'); // { type: 'international', normalised: '+33123456789' }
+```
+
+---
+
 ### `isValidDate`
 
 Validates a standard NHS 3-box date input (day, month, year). Checks that all three boxes are filled and the combined date is a real calendar date.
@@ -430,7 +487,7 @@ The middleware automatically strips `_validationRules` and `_validationDebug` fr
 
 ## Example pages
 
-The `examples/` directory contains 13 working form pages covering every built-in validator. Run the setup script to add them to your prototype under `app/views/validation/`:
+The `examples/` directory contains working form pages covering every built-in validator. Run the setup script to add them to your prototype under `app/views/validation/`:
 
 | Page | Validators demonstrated |
 |------|------------------------|
@@ -446,6 +503,7 @@ The `examples/` directory contains 13 working form pages covering every built-in
 | `file-upload.html` | `presence`, `fileType` |
 | `conditional-radios.html` | `presence`, `conditional` |
 | `conditional-checkboxes.html` | `presence`, `conditional` |
+| `phone-number.html` | `presence`, `anyOf`, `ukMobile`, `internationalMobile` |
 | `input-group.html` | `applyGroupValidation`, `format`, `presence`, `digitLength` |
 
 ---

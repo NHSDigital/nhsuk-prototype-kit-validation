@@ -1,0 +1,58 @@
+{% extends 'layout.html' %}
+
+{% block pageTitle %}
+  {% if errorList %}Error: {% endif %}Enter
+  a phone number
+{% endblock %}
+
+{% block content %}
+  <div class="nhsuk-grid-row">
+    <div class="nhsuk-grid-column-two-thirds">
+      {% if errorList %}
+        {{
+          errorSummary({
+            titleText: "There is a problem",
+            errorList: errorList
+          })
+        }}
+      {% endif %}
+
+      <h1 class="nhsuk-heading-l">Enter a phone number</h1>
+
+      <form method="post">
+        {{
+          input({
+              label: {
+                text: "Phone number"
+              },
+              hint: {
+                text: "A UK mobile, like 07700 900 982, or an international number starting with its country code, like +33 1 23 45 67 89"
+              },
+              id: "phone-number",
+              name: "phoneNumber",
+              value: data['phoneNumber'],
+              errorMessage: errors.phoneNumber
+          })
+        }}
+        {{
+          applyValidation('phoneNumber', {
+            presence: {
+              allowEmpty: false,
+              message: "Enter a phone number, like 07700 900 982"
+            },
+            anyOf: {
+              rules: [{ ukMobile: true }, { internationalMobile: true }],
+              message: "Enter a UK mobile number or an international number with its country code, like 07700 900 982 or +33 1 23 45 67 89"
+            }
+          })
+        }}
+
+        {{
+          button({
+            text: "Continue"
+          })
+        }}
+      </form>
+    </div>
+  </div>
+{% endblock %}

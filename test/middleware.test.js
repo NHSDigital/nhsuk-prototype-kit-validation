@@ -3,6 +3,7 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const { createValidationMiddleware } = require("../src/middleware");
+const { validate, classifyPhoneNumber } = require("../src");
 
 // ---------------------------------------------------------------------------
 // Helpers: minimal mock req / res / next
@@ -196,6 +197,7 @@ describe("POST: grouped validation", () => {
         invalidFields: ["phoneCountryCode", "phoneNumber"],
       },
     });
+
     assert.deepEqual(flash.errorList, [{ text: "Enter a country code, like +44", href: "#phone-country-code" }]);
   });
 
@@ -248,5 +250,108 @@ describe("POST: grouped validation", () => {
     const { flash } = runGroup({ phoneCountryCode: "+44", phoneNumber: "0770 090" });
 
     assert.equal(flash.errors.phone.text, "Phone number must be 10 or 11 digits");
+  });
+});
+
+describe("phone number validators", () => {
+  const cases = [
+    ["07700 900 982", "uk-mobile", "07700900982"],
+    ["07700-900-982", "uk-mobile", "07700900982"],
+    ["(07700) 900.982", "uk-mobile", "07700900982"],
+    ["+447700900982", "uk-mobile", "+447700900982"],
+    ["00447700900982", "uk-mobile", "+447700900982"],
+    ["+4407700900982", "uk-mobile", "+447700900982"],
+    ["+44 71234", "invalid", null],
+    ["07700 90098", "invalid", null],
+    ["0770090098200", "invalid", null],
+    ["01632 960 001", "invalid", null],
+    ["020 7946 0000", "invalid", null],
+    ["070 0000 0000", "invalid", null],
+    ["076 0000 0000", "invalid", null],
+    ["+447000000000", "invalid", null],
+    ["+447600000000", "invalid", null],
+    ["+33 1 23 45 67 89", "international", "+33123456789"],
+    ["0033 1 23 45 67 89", "international", "+33123456789"],
+    ["+1 202 555 0123", "international", "+12025550123"],
+    ["+123456789012345", "international", "+123456789012345"],
+    ["+1234567", "international", "+1234567"],
+    ["+1234", "invalid", null],
+    ["+1234567890123456", "invalid", null],
+    ["+0123456789", "invalid", null],
+    ["7700900982", "invalid", null],
+    ["+", "invalid", null],
+    ["0033", "invalid", null],
+    ["07700abc982", "invalid", null],
+    ["+44+7700900982", "invalid", null],
+  ];
+
+  it("classifies and validates the specified formats consistently", () => {
+    for (const [value, type, normalised] of cases) {
+      assert.deepEqual(classifyPhoneNumber(value), { type, normalised }, value);
+      assert.equal(!validate.single(value, { ukMobile: true }), type === "uk-mobile", value);
+      assert.equal(!validate.single(value, { internationalMobile: true }), type === "international", value);
+    }
+    assert.equal(require("../src/validators").classifyPhoneNumber, classifyPhoneNumber);
+  });
+
+  it("skips blank values and uses custom messages", () => {
+    for (const validator of ["ukMobile", "internationalMobile"]) {
+      assert.equal(validate.single("", { [validator]: true }), undefined);
+      assert.deepEqual(validate.single("invalid", { [validator]: { message: "Custom message" } }), ["Custom message"]);
+    }
+  });
+});
+
+describe("anyOf validator", () => {
+  it("accepts any complete rule set and ignores sub-rule messages", () => {
+    const rules = {
+      anyOf: {
+        rules: [
+          { email: { message: "Not an email" } },
+          { format: { pattern: "[A-Z]+", message: "Not uppercase" }, length: { is: 3 } },
+        ],
+        message: "Enter an email or a three-letter code",
+      },
+    };
+    assert.equal(validate.single("name@example.com", rules), undefined);
+    assert.equal(validate.single("ABC", rules), undefined);
+    assert.deepEqual(validate.single("AB", rules), ["Enter an email or a three-letter code"]);
+    assert.deepEqual(validate.single("bad", rules), ["Enter an email or a three-letter code"]);
+    assert.equal(validate.single("", rules), undefined);
+  });
+
+  it("supports nesting and reports a default message", () => {
+    const rules = { anyOf: { rules: [{ anyOf: { rules: [{ ukMobile: true }] } }, { internationalMobile: true }] } };
+    assert.equal(validate.single("07700900982", rules), undefined);
+    assert.equal(validate.single("+33123456789", rules), undefined);
+    assert.deepEqual(validate.single("invalid", rules), ["Enter a valid value"]);
+  });
+
+  it("rejects missing, empty or non-array rules", () => {
+    for (const options of [{}, { rules: [] }, { rules: "bad" }]) {
+      assert.throws(() => validate.single("value", { anyOf: options }), /anyOf.*rules/i);
+    }
+  });
+
+  it("honours presence and the anyOf message for posted JSON rules", () => {
+    const rules = {
+      presence: { allowEmpty: false, message: "Enter a phone number" },
+      anyOf: {
+        rules: [{ ukMobile: true }, { internationalMobile: true }],
+        message: "Enter a valid phone number",
+      },
+    };
+    for (const [value, expected] of [["", "Enter a phone number"], ["+44 71234", "Enter a valid phone number"], ["+33123456789", null]]) {
+      const req = makeReq({ body: { _validationRules: { phoneNumber: JSON.stringify(rules) }, phoneNumber: value } });
+      const next = makeNext();
+      createValidationMiddleware()(req, makeRes(), next);
+      if (expected) {
+        assert.deepEqual(req.session._validationErrors.errorList, [{ text: expected, href: "#phone-number" }]);
+        assert.equal(next.called, false);
+      } else {
+        assert.equal(req.session._validationErrors, undefined);
+        assert.equal(next.called, true);
+      }
+    }
   });
 });

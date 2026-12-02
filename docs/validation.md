@@ -168,7 +168,7 @@ Rules are written in Nunjucks as a JavaScript-style object. Each key is a valida
 ### How rules run
 
 * **Rules run in the order you write them.** Each field shows only its **first** failing message, so put `presence` first, then format checks, then length or range checks.
-* **Blank answers are still checked by most built-in rules.** A blank answer fails `format`, `length`, `email`, `numericality` and `url`. The custom rules (`digitLength`, `fileType`, `doesNotContain` and the date rules) skip blank answers.
+* **Blank answers are still checked by most built-in rules.** A blank answer fails `format`, `length`, `email`, `numericality` and `url`. The custom rules (`digitLength`, `ukMobile`, `internationalMobile`, `anyOf`, `fileType`, `doesNotContain` and the date rules) skip blank answers.
   * Required field: put `presence` first, so the user sees "Enter…" rather than a format message.
   * Optional field: make the whole pattern optional, for example `pattern: "(\\d{1,3})?"`. A blank answer then passes, and anything entered is still checked.
 * All posted values are text. `numericality` accepts text like `"12"`, unless you set `strict: true`.
@@ -430,6 +430,55 @@ digitLength: {
 }
 ```
 
+### `ukMobile`
+
+Passes a valid UK mobile number only. Spaces, hyphens, dots and parentheses are ignored. `07700 900 982`, `+447700900982` and `00447700900982` pass, and `+4407700900982` is accepted as `+447700900982`. Landlines, personal numbers (070) and pagers (076) fail. Blank answers are skipped.
+
+* **`message`** (optional): the error text. You can pass `true` instead of an object.
+
+```javascript
+ukMobile: { message: "Enter a UK mobile number, like 07700 900 982" }
+```
+
+### `internationalMobile`
+
+Passes a valid non-UK number only. It must start with `+` or `00`, then a country code that is not 44 and does not start with 0, with 7 to 15 digits in total. Any `+44` number fails, and so does a number with no country code. Blank answers are skipped.
+
+* **`message`** (optional): the error text. You can pass `true` instead of an object.
+
+```javascript
+internationalMobile: { message: "Enter a number with its country code, like +33 1 23 45 67 89" }
+```
+
+### `anyOf`
+
+Passes if at least one of several rule sets passes (OR). Rules on a field are normally ANDed. Each rule set is a normal rules object and can use any validator, including a nested `anyOf`. Only the `anyOf` `message` is shown; messages inside the rule sets are ignored. Blank answers are skipped. It throws an error if `rules` is missing, empty or not an array.
+
+* **`rules`** (array): the rule sets.
+* **`message`**: the error text if none pass. Defaults to "Enter a valid value".
+
+```javascript
+phoneNumber: {
+  presence: { allowEmpty: false, message: "Enter a phone number, like 07700 900 982" },
+  anyOf: {
+    rules: [{ ukMobile: true }, { internationalMobile: true }],
+    message: "Enter a UK mobile number or an international number with its country code"
+  }
+}
+```
+
+### `classifyPhoneNumber(value)`
+
+Exported from the package so routes can reuse the same logic as the validators. It returns `{ type, normalised }`, where `type` is `"uk-mobile"`, `"international"` or `"invalid"`, and `normalised` is `null` when invalid.
+
+```javascript
+const { classifyPhoneNumber } = require('nhsuk-prototype-kit-validation');
+
+classifyPhoneNumber('07700 900 982');   // { type: 'uk-mobile', normalised: '07700900982' }
+classifyPhoneNumber('+4407700900982');  // { type: 'uk-mobile', normalised: '+447700900982' }
+classifyPhoneNumber('+33 1 23 45 67 89'); // { type: 'international', normalised: '+33123456789' }
+```
+
 ## Validating a group of inputs (for example, a phone number)
 
 Sometimes two or more inputs answer one question, for example a country code and a phone number. Use `applyGroupValidation()` so they share **one** error message and one error summary entry, as the date input does.
@@ -499,4 +548,4 @@ This is the current set of validation example fields and validators used in `app
 The validation engine supports:
 
 * Validate.js built-in validators (for example `presence`, `length`, `email`, `type`, `inclusion`, `exclusion`, `format`, `numericality`, `equality`)
-* Custom validators in this prototype: `conditional`, `isValidDate` (plus aliases `validDate` and `customDate`), `isInPast`, `isInFuture`, `dateGuess`, `fileType`, `doesNotContain`, `digitLength`
+* Custom validators in this prototype: `conditional`, `isValidDate` (plus aliases `validDate` and `customDate`), `isInPast`, `isInFuture`, `dateGuess`, `fileType`, `doesNotContain`, `digitLength`, `ukMobile`, `internationalMobile`, `anyOf`
